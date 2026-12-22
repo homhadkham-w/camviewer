@@ -11,11 +11,23 @@ android {
         applicationId = "com.example.camview"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = "1.0"
     }
 
+    signingConfigs {
+        create("fixed") {
+            storeFile = rootProject.file("camviewer.jks")
+            storePassword = "camview123"
+            keyAlias = "camviewer"
+            keyPassword = "camview123"
+        }
+    }
+
     buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("fixed")
+        }
         release {
             isMinifyEnabled = false
         }
