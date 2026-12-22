@@ -48,6 +48,7 @@ class MainActivity : AppCompatActivity() {
         val pin = EditText(this).apply {
             hint = "PIN 6 หลัก"
             inputType = InputType.TYPE_CLASS_NUMBER
+            setText(getPreferences(MODE_PRIVATE).getString("pin", ""))
         }
         root.addView(ip)
         root.addView(pin)
@@ -59,7 +60,7 @@ class MainActivity : AppCompatActivity() {
                 if (ipText.isEmpty() || pinText.isEmpty()) {
                     Toast.makeText(this@MainActivity, "กรอก IP และ PIN ก่อน", Toast.LENGTH_SHORT).show()
                 } else {
-                    getPreferences(MODE_PRIVATE).edit().putString("ip", ipText).apply()
+                    getPreferences(MODE_PRIVATE).edit().putString("ip", ipText).putString("pin", pinText).apply()
                     startActivity(
                         Intent(this@MainActivity, ViewerActivity::class.java)
                             .putExtra("ip", ipText)

@@ -19,11 +19,12 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class StreamServer(
     private val port: Int,
-    private val pin: String,
+    pinInit: String,
     private val onShootRequest: () -> Unit,
     private val onCommand: (String, Map<String, String>) -> Unit = { _, _ -> }
 ) {
     @Volatile private var running = false
+    @Volatile var pin: String = pinInit
     @Volatile private var server: ServerSocket? = null
     private val clients = java.util.Collections.synchronizedSet(mutableSetOf<Socket>())
     private val pool = Executors.newCachedThreadPool()

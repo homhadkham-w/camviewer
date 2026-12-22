@@ -69,7 +69,8 @@ class CameraActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        pin = String.format("%06d", Random.nextInt(0, 1_000_000))
+        val prefs = getSharedPreferences("camview", MODE_PRIVATE)
+        pin = prefs.getString("pin", null) ?: newPin().also { prefs.edit().putString("pin", it).apply() }
         analysisExecutor = Executors.newSingleThreadExecutor()
         captureExecutor = Executors.newSingleThreadExecutor()
 
@@ -98,6 +99,19 @@ class CameraActivity : AppCompatActivity() {
             text = "ถ่าย"
             setOnClickListener { takePhoto() }
         }
+        val newPinBtn = Button(this).apply {
+            text = "สร้าง PIN ใหม่"
+            setOnClickListener {
+                pin = newPin()
+                getSharedPreferences("camview", MODE_PRIVATE).edit().putString("pin", pin).apply()
+                server.pin = pin
+                infoText.text = "IP: ${localAddresses()}\nPIN: $pin\nพอร์ต: $port"
+            }
+        }
+        root.addView(
+            newPinBtn,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
+        )
         root.addView(
             shutter,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
@@ -159,6 +173,8 @@ class CameraActivity : AppCompatActivity() {
             }
         }, ContextCompat.getMainExecutor(this))
     }
+
+    private fun newPin(): String = String.format("%06d", Random.nextInt(0, 1_000_000))
 
     private fun handleCommand(path: String, params: Map<String, String>) {
         when (path) {
