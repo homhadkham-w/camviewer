@@ -42,6 +42,7 @@ class CameraActivity : AppCompatActivity() {
     private lateinit var captureExecutor: ExecutorService
     private var imageCapture: ImageCapture? = null
     private var imageAnalysis: ImageAnalysis? = null
+    private var camera: androidx.camera.core.Camera? = null
     private var lastFrameMs = 0L
 
     private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
@@ -72,7 +73,11 @@ class CameraActivity : AppCompatActivity() {
         analysisExecutor = Executors.newSingleThreadExecutor()
         captureExecutor = Executors.newSingleThreadExecutor()
 
-        server = StreamServer(port, pin) { runOnUiThread { takePhoto() } }
+        server = StreamServer(
+            port, pin,
+            { runOnUiThread { takePhoto() } },
+            { path, params -> runOnUiThread { handleCommand(path, params) } }
+        )
 
         val root = FrameLayout(this)
         previewView = PreviewView(this)
@@ -148,11 +153,26 @@ class CameraActivity : AppCompatActivity() {
 
             try {
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture, analysis)
+                camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture, analysis)
             } catch (e: Exception) {
                 Toast.makeText(this, "เปิดกล้องไม่ได้: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun handleCommand(path: String, params: Map<String, String>) {
+        when (path) {
+            "/zoom" -> {
+                val cam = camera ?: return
+                val ratio = params["v"]?.toFloatOrNull() ?: return
+                val zs = cam.cameraInfo.zoomState.value ?: return
+                cam.cameraControl.setZoomRatio(ratio.coerceIn(zs.minZoomRatio, zs.maxZoomRatio))
+            }
+            "/flash" -> {
+                imageCapture?.flashMode =
+                    if (params["on"] == "1") ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+            }
+        }
     }
 
     // หน้าจอหมุนแล้วไม่สร้างกิจกรรมใหม่ (กัน PIN และเซิร์ฟเวอร์รีเซ็ต) จึงอัปเดตทิศทางกล้องเอง

@@ -44,6 +44,12 @@ class ViewerActivity : AppCompatActivity() {
     @Volatile private var mode = HoldMode.TIMER
     private var hideRunnable: Runnable? = null
     private var lastPhotoId = -1L
+    @Volatile private var userRotation = 0
+    private var fillMode = false
+    private var zoom = 1f
+    private var lastZoomSentMs = 0L
+    private var flashOn = false
+    private var lastPhotoBmp: Bitmap? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,6 +62,27 @@ class ViewerActivity : AppCompatActivity() {
 
         liveView = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
         root.addView(liveView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+
+        // บีบนิ้วบนภาพสดเพื่อซูมกล้องบนมือถือ
+        val scaleDetector = android.view.ScaleGestureDetector(this, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
+                zoom = (zoom * d.scaleFactor).coerceIn(1f, 10f)
+                val now = System.currentTimeMillis()
+                if (now - lastZoomSentMs > 100) {
+                    lastZoomSentMs = now
+                    sendCommand("/zoom", "&v=$zoom")
+                }
+                return true
+            }
+
+            override fun onScaleEnd(d: android.view.ScaleGestureDetector) {
+                sendCommand("/zoom", "&v=$zoom")
+            }
+        })
+        liveView.setOnTouchListener { _, ev ->
+            scaleDetector.onTouchEvent(ev)
+            true
+        }
 
         photoView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -114,9 +141,38 @@ class ViewerActivity : AppCompatActivity() {
             text = "ถ่าย"
             setOnClickListener { requestShoot() }
         }
+        val rotateBtn = Button(this).apply {
+            text = "หมุน"
+            setOnClickListener {
+                userRotation = (userRotation + 90) % 360
+                val b = lastPhotoBmp
+                if (b != null && photoView.visibility == View.VISIBLE) photoView.setImageBitmap(rotated(b))
+            }
+        }
+        val fillBtn = Button(this).apply {
+            text = "เติมจอ"
+            setOnClickListener {
+                fillMode = !fillMode
+                val t = if (fillMode) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+                liveView.scaleType = t
+                photoView.scaleType = t
+                text = if (fillMode) "พอดีจอ" else "เติมจอ"
+            }
+        }
+        val flashBtn = Button(this).apply {
+            text = "แฟลช: ปิด"
+            setOnClickListener {
+                flashOn = !flashOn
+                sendCommand("/flash", "&on=${if (flashOn) 1 else 0}")
+                text = if (flashOn) "แฟลช: เปิด" else "แฟลช: ปิด"
+            }
+        }
         bar.addView(spinner)
         bar.addView(TextView(this).apply { text = " วินาที:"; setTextColor(0xFFFFFFFF.toInt()) })
         bar.addView(secondsInput)
+        bar.addView(rotateBtn)
+        bar.addView(fillBtn)
+        bar.addView(flashBtn)
         bar.addView(shutter)
         root.addView(
             bar,
@@ -147,7 +203,10 @@ class ViewerActivity : AppCompatActivity() {
                     val data = ByteArray(len)
                     readFully(input, data)
                     val bmp = BitmapFactory.decodeByteArray(data, 0, len)
-                    if (bmp != null) ui.post { liveView.setImageBitmap(bmp) }
+                    if (bmp != null) {
+                        val shown = rotated(bmp)
+                        ui.post { liveView.setImageBitmap(shown) }
+                    }
                 }
             } catch (e: Exception) {
                 setStatus("หลุดการเชื่อมต่อ กำลังต่อใหม่...")
@@ -277,17 +336,18 @@ class ViewerActivity : AppCompatActivity() {
     }
 
     private fun showPhoto(bmp: Bitmap) {
+        lastPhotoBmp = bmp
         hideRunnable?.let { ui.removeCallbacks(it) }
         hideRunnable = null
         when (mode) {
             HoldMode.NONE -> return
             HoldMode.TIMER -> {
-                photoView.setImageBitmap(bmp)
+                photoView.setImageBitmap(rotated(bmp))
                 photoView.visibility = View.VISIBLE
                 scheduleHide()
             }
             HoldMode.FOREVER -> {
-                photoView.setImageBitmap(bmp)
+                photoView.setImageBitmap(rotated(bmp))
                 photoView.visibility = View.VISIBLE
             }
         }
@@ -323,8 +383,28 @@ class ViewerActivity : AppCompatActivity() {
 
     // ---------- ตัวช่วย ----------
 
-    private fun open(path: String): HttpURLConnection =
-        URL("$base$path?k=$pin").openConnection() as HttpURLConnection
+    private fun open(path: String, extra: String = ""): HttpURLConnection =
+        URL("$base$path?k=$pin$extra").openConnection() as HttpURLConnection
+
+    private fun sendCommand(path: String, extra: String) {
+        Thread {
+            try {
+                val conn = open(path, extra)
+                conn.connectTimeout = 3000
+                conn.readTimeout = 3000
+                conn.inputStream.readBytes()
+                conn.disconnect()
+            } catch (e: Exception) {
+            }
+        }.start()
+    }
+
+    private fun rotated(bmp: Bitmap): Bitmap {
+        val d = userRotation
+        if (d == 0) return bmp
+        val m = Matrix().apply { postRotate(d.toFloat()) }
+        return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+    }
 
     private fun setStatus(s: String) {
         ui.post { statusText.text = s }

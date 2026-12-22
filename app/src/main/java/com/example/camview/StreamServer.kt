@@ -20,7 +20,8 @@ import java.util.concurrent.atomic.AtomicReference
 class StreamServer(
     private val port: Int,
     private val pin: String,
-    private val onShootRequest: () -> Unit
+    private val onShootRequest: () -> Unit,
+    private val onCommand: (String, Map<String, String>) -> Unit = { _, _ -> }
 ) {
     @Volatile private var running = false
     @Volatile private var server: ServerSocket? = null
@@ -87,7 +88,11 @@ class StreamServer(
             val target = parts.getOrElse(1) { "/" }
             val path = target.substringBefore("?")
             val query = target.substringAfter("?", "")
-            val key = query.split("&").firstOrNull { it.startsWith("k=") }?.substring(2) ?: ""
+            val params: Map<String, String> = query.split("&").mapNotNull {
+                val kv = it.split("=", limit = 2)
+                if (kv.size == 2) kv[0] to kv[1] else null
+            }.toMap()
+            val key = params["k"] ?: ""
             val out = BufferedOutputStream(sock.getOutputStream())
 
             val ok = MessageDigest.isEqual(key.toByteArray(), pin.toByteArray())
@@ -101,6 +106,10 @@ class StreamServer(
                     val p = latestPhoto.get()
                     if (p == null) respond(out, 404, "text/plain", "no photo".toByteArray())
                     else respond(out, 200, "image/jpeg", p.second, "X-Photo-Id: ${p.first}\r\n")
+                }
+                "/zoom", "/flash" -> {
+                    onCommand(path, params)
+                    respond(out, 200, "text/plain", "ok".toByteArray())
                 }
                 "/shoot" -> {
                     onShootRequest()
